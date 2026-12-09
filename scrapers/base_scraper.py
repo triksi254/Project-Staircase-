@@ -12,6 +12,7 @@ from __future__ import annotations
 import abc
 import re
 import time
+import urllib.robotparser
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
@@ -27,6 +28,12 @@ PSEUDO_TEXT = re.compile(r"^(.*)::text$")
 PSEUDO_ATTR = re.compile(r"^(.*)::attr\(([^)]+)\)$")
 PSEUDO_HTML = re.compile(r"^(.*)::html$")
 PSEUDO_ALL = re.compile(r"^(.*)::all$")
+
+#: One parsed robots.txt per domain, shared process-wide so every scraper
+#: instance/run fetches each domain's robots.txt at most once. Keyed by the
+#: robots.txt URL itself; a value of ``None`` means "fetch/parse failed, fail
+#: open" (see ``_get_robot_parser``).
+_ROBOTS_CACHE: Dict[str, Optional["urllib.robotparser.RobotFileParser"]] = {}
 
 
 @dataclass
@@ -173,6 +180,12 @@ class BaseScraper(abc.ABC):
                 break
             self._visited_urls.add(url)
 
+            if not self._is_allowed(url):
+                logger.warning("robots.txt disallows {}; skipping", url)
+                self._errors.append({"type": "robots_disallowed", "url": url,
+                                     "message": "robots.txt disallows this URL"})
+                break
+
             html = self._fetch_with_retry(url)
             if html is None:
                 break
@@ -222,6 +235,39 @@ class BaseScraper(abc.ABC):
                 time.sleep(backoff)
         return None
 
+    # ------------------------------------------------------------------ #
+    # robots.txt
+    # ------------------------------------------------------------------ #
+    def _get_robot_parser(self, url: str) -> Optional["urllib.robotparser.RobotFileParser"]:
+        """The cached, parsed robots.txt for *url*'s domain, or ``None``.
+
+        ``None`` means the fetch/parse failed -- ``_is_allowed`` fails open in
+        that case rather than blocking an entire scrape over an unreachable
+        robots.txt.
+        """
+        robots_url = urljoin(url, "/robots.txt")
+        if robots_url in _ROBOTS_CACHE:
+            return _ROBOTS_CACHE[robots_url]
+        rp = urllib.robotparser.RobotFileParser()
+        rp.set_url(robots_url)
+        try:
+            rp.read()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not fetch robots.txt at {}: {} (failing open)", robots_url, exc)
+            _ROBOTS_CACHE[robots_url] = None
+            return None
+        _ROBOTS_CACHE[robots_url] = rp
+        return rp
+
+    def _is_allowed(self, url: str) -> bool:
+        """Whether robots.txt permits fetching *url* for our user agent."""
+        if not self.settings.RESPECT_ROBOTS_TXT:
+            return True
+        rp = self._get_robot_parser(url)
+        if rp is None:
+            return True
+        return rp.can_fetch(self.settings.USER_AGENT, url)
+
     def _rate_limit(self) -> None:
         """Sleep between requests to be respectful of the server."""
         if self.delay and self.delay > 0:
@@ -241,7 +287,16 @@ class BaseScraper(abc.ABC):
     # Content extraction
     # ------------------------------------------------------------------ #
     def extract_items(self, html: str, url: str) -> List[Dict[str, Any]]:
-        """Extract items from HTML using configured CSS selectors."""
+        """Extract items from HTML using configured CSS selectors.
+
+        A data source configured with ``extract_mode: facts`` (no repeated
+        item structure -- a single page of prose, e.g. entry requirements or
+        fees) dispatches to :meth:`extract_facts` instead, driven by its
+        ``extractors`` list (names resolved via
+        ``processors.faq_fact_extractors.resolve_extractor``).
+        """
+        if self.source_cfg.get("extract_mode") == "facts":
+            return self._extract_facts_items(html, url)
         if not html:
             return []
         soup = BeautifulSoup(html, "html.parser")
@@ -280,6 +335,42 @@ class BaseScraper(abc.ABC):
             {"type": "extraction", "url": url, "message": f"{errors} blank items"} for _ in range(errors)
         )
         return items
+
+    def extract_facts(self, html: str, extractor_names: List[str]) -> Dict[str, Any]:
+        """Whole-page-text regex extraction for a single-page prose source.
+
+        Flattens the page to visible text (the same strategy the earlier
+        one-off Kenya-requirements scripts used via Playwright's
+        ``inner_text``, here via BeautifulSoup so it works for both the HTML
+        and JavaScript scrapers) and runs each named extractor from
+        ``processors.faq_fact_extractors.EXTRACTORS`` over it, merging their
+        fields into one flat dict.
+        """
+        from processors.faq_fact_extractors import resolve_extractor
+
+        if not html:
+            return {}
+        text = BeautifulSoup(html, "html.parser").get_text(" ", strip=True)
+        text = re.sub(r"\s+", " ", text)
+        facts: Dict[str, Any] = {}
+        for name in extractor_names:
+            facts.update(resolve_extractor(name)(text))
+        return facts
+
+    def _extract_facts_items(self, html: str, url: str) -> List[Dict[str, Any]]:
+        """``extract_items`` dispatch target for ``extract_mode: facts``.
+
+        Returns ``[]`` when nothing was extracted (an empty/irrelevant page),
+        or a single-element list wrapping the flat facts dict plus
+        ``source_url`` -- kept as a list so ``extract_items``'s ``List[Dict]``
+        contract (and ``_scrape_pages``'s handling of it) is unchanged.
+        """
+        facts = self.extract_facts(html, self.source_cfg.get("extractors", []))
+        if not facts or not any(facts.values()):
+            return []
+        facts = dict(facts)
+        facts["source_url"] = url
+        return [facts]
 
     def _extract_field(self, block: Tag, selector: str) -> Any:
         """Extract a single field from a container using a pseudo-selector.

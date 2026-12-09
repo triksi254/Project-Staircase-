@@ -9,6 +9,7 @@ from loguru import logger
 
 from config.settings import DATA_DIR, Settings
 from scrapers.base_scraper import BaseScraper
+from scrapers.page_interaction import click_accordions
 
 
 class JavaScriptScraper(BaseScraper):
@@ -81,6 +82,15 @@ class JavaScriptScraper(BaseScraper):
             else:
                 # Fixed wait for dynamic content
                 time.sleep(2)
+
+            if self.source_cfg.get("click_accordions"):
+                # Expand collapsed accordion/expandable content (common on
+                # international-student "your country" pages) before
+                # capturing HTML, so it's actually present for extraction.
+                # Previously only the one-off Kenya-requirements scripts did
+                # this, by calling the same helper manually.
+                n = click_accordions(page)
+                logger.debug("Expanded {} accordion(s) on {}", n, url)
 
             html = page.content()
             return html

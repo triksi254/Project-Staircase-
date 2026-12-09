@@ -15,9 +15,9 @@ extraction (``leads.features``). Scores from here are provisional.
 
 Unobservable fields stay UNKNOWN, never negative
 ------------------------------------------------
-A chat cannot observe passport status, destination, qualification level,
-funding clarity, previous applications, study gap or the counsellor's notes.
-``rubric_evidence`` therefore does **not emit them at all** (an earlier
+A chat cannot observe passport status, destination, previous applications,
+study gap or the counsellor's notes. ``rubric_evidence`` therefore does **not
+emit them at all** (an earlier
 version defaulted passport to "none", which silently forfeited 30% of the
 rubric and made "Hot" unreachable). Two consequences, both deliberate:
 
@@ -58,6 +58,7 @@ from collections import Counter
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from leads.features import QUAL_LEVEL_ORDER
 from leads.hybrid import DEFAULT_ALPHA, hybrid_score
 from leads.rubric import score_row
 
@@ -205,6 +206,110 @@ def _funding_tier(amount: float) -> int:
     return 3
 
 
+#: UK undergraduate degree classifications. These are never stated
+#: aspirationally ("I want a 2:1" isn't something anyone says about a future
+#: degree), so a match is an unambiguous signal of a held bachelor's.
+_QUAL_CLASS_RE = re.compile(
+    r"(?i)\b(?:2:1|2:2|2\.\s*[12]|upper second|lower second|"
+    r"first[- ]class(?:\s+honours|\s+degree)?|third[- ]class)\b")
+
+#: Bare level words, checked only when a possession phrase precedes them in
+#: the same sentence -- "I want to do a Masters" names the programme applied
+#: FOR, not a qualification already held, and must not match.
+_QUAL_LEVEL_WORDS = (
+    ("phd", re.compile(r"(?i)\b(?:phd|ph\.?d\.?|doctorate|doctoral degree)\b")),
+    ("master", re.compile(r"(?i)\b(?:master'?s(?: degree)?|msc|mba|meng)\b")),
+    ("bachelor", re.compile(r"(?i)\b(?:bachelor'?s(?: degree)?|bsc|beng|undergraduate degree)\b")),
+    ("foundation", re.compile(r"(?i)\bfoundation (?:year|course|programme|diploma)\b")),
+)
+_QUAL_POSSESSION_RE = re.compile(
+    r"(?i)\b(?:i (?:have|hold|already have|already hold|completed|graduated)|"
+    r"(?:holds?|completed|graduated with)\s+an?)\b")
+
+
+def extract_qualification_level(text: str) -> Optional[str]:
+    """The qualification *held* (not applied for), or ``None``.
+
+    A degree classification (2:1, upper second, ...) is treated as an
+    unambiguous bachelor's-held signal on its own. A bare level word
+    ("master's", "PhD", ...) only counts when a possession phrase ("I have",
+    "I already hold", ...) precedes it in the same sentence -- otherwise
+    "I want to start the MSc Data Science" would wrongly read as already
+    holding a master's.
+    """
+    if not text:
+        return None
+    if _QUAL_CLASS_RE.search(text):
+        return "bachelor"
+    for sentence in re.split(r"[.?!]", text):
+        for level, pat in _QUAL_LEVEL_WORDS:
+            m = pat.search(sentence)
+            if m and _QUAL_POSSESSION_RE.search(sentence[:m.start()]):
+                return level
+    return None
+
+
+#: "IELTS 7.0" / "IELTS score of 6.5" / "IELTS band 6". Deliberately IELTS-only
+#: -- ENGLISH_BAND_THRESHOLD (leads/rubric.py) is on the IELTS 0-9 scale, and a
+#: TOEFL/other score isn't on the same scale without a conversion table.
+_IELTS_BAND_RE = re.compile(r"(?i)\bielts\b\D{0,20}?(\d(?:\.\d)?)\b")
+
+
+def extract_english_band(text: str) -> Optional[float]:
+    """An explicit IELTS band the user states for *themselves*, or ``None``.
+
+    Does not distinguish "my IELTS is 6.5" from "what IELTS do I need" by
+    grammar -- only by the presence of a number right after "IELTS"; a bare
+    question ("What IELTS score do I need?") has no number to match.
+    """
+    if not text:
+        return None
+    m = _IELTS_BAND_RE.search(text)
+    if not m:
+        return None
+    try:
+        band = float(m.group(1))
+    except ValueError:
+        return None
+    return band if 0.0 < band <= 9.0 else None
+
+
+#: Visa/immigration language, scanned directly in the user's own text so this
+#: doesn't depend on the classifier/retriever happening to assign the
+#: "Visa & Immigration" category (confirmed, 2026-12-10 persona benchmark: an
+#: explicit visa question was categorized "Application Process" and the flag
+#: never fired).
+_VISA_MENTION_RE = re.compile(
+    r"(?i)\b(?:visa|immigration|\bcas\b|tier\s*4|sponsorship|student visa)\b")
+
+
+def _mentions_visa(text: str) -> bool:
+    return bool(text) and bool(_VISA_MENTION_RE.search(text))
+
+
+#: Decision-urgency/timeline/readiness language. The 2026-12-10 persona
+#: benchmark's own test design names "decision urgency/authority" as a rubric
+#: dimension ("book a call this week", "if I submit this week") that had no
+#: implementation anywhere. Detection only -- see mentions_urgency below.
+_URGENCY_RE = re.compile(
+    r"(?i)\b(?:this week|today|tomorrow|as soon as possible|asap|"
+    r"right away|immediately|ready to (?:submit|apply|proceed)|"
+    r"book a call|urgent(?:ly)?)\b")
+
+
+def mentions_urgency(text: str) -> bool:
+    """Whether *text* names decision-urgency/timeline/readiness language.
+
+    Detection only: surfaced in ``rubric_evidence()["session_flags"]`` for
+    observability, deliberately **not** wired into ``leads.rubric.WEIGHTS``
+    or ``LIVE_OBSERVABLE`` -- adding a new weighted rubric dimension changes a
+    frozen, dissertation-reported rubric (its weights must sum to 1.0) and
+    needs an explicit decision on which existing weight it comes from, not a
+    silent addition.
+    """
+    return bool(text) and bool(_URGENCY_RE.search(text))
+
+
 def empty_evidence() -> Dict[str, Any]:
     """Baseline evidence row: only what a chat can observe, all absent."""
     return {
@@ -214,6 +319,7 @@ def empty_evidence() -> Dict[str, Any]:
         "funding_clarity": 0,
         "has_course": 0,
         "has_intake": 0,
+        "qual_level": 0,
     }
 
 
@@ -302,7 +408,8 @@ class SessionTracker:
                 continue
         avg_delay: Optional[float] = (
             round(sum(delays) / len(delays), 2) if delays else None)
-        visa = any(t["category"] == "Visa & Immigration" for t in self._turns)
+        visa = any(t["category"] == "Visa & Immigration" or _mentions_visa(t["user_msg"])
+                  for t in self._turns)
         return {
             "message_count": n,
             "avg_delay_s": avg_delay,
@@ -336,14 +443,25 @@ class SessionTracker:
             ``extract_funding_amount`` / ``_mentions_funding_method``) sets
             ``funding_clarity`` to that turn's tier; a later qualifying turn
             overwrites it, a method-only turn leaves it as is.
-        Passport, destination, qualification, previous applications, study gap
-        and note length are unobservable in chat and are **absent** from the
-        row (unknown, not negative).
+          A turn naming a held qualification (see ``extract_qualification_level``
+            -- a degree classification, or a bare level word preceded by a
+            possession phrase) sets ``qual_level`` to the *highest* level ever
+            stated in the session (a qualification already held is a stable
+            fact, unlike a funding amount, so this is a max, not an overwrite).
+          A turn stating an explicit IELTS number (``extract_english_band``)
+            sets both ``has_english_test=1`` and the parsed ``english_band``,
+            independent of whether the category ever lands on English
+            Language.
+        Passport, destination, previous applications, study gap and note
+        length are unobservable in chat and are **absent** from the row
+        (unknown, not negative).
         """
         ev = empty_evidence()
         seen = set(self.category_counts())
         flags: Dict[str, Any] = {
-            "visa_intent_mentioned": ("Visa & Immigration" in seen)}
+            "visa_intent_mentioned": ("Visa & Immigration" in seen),
+            # Detection-only (see mentions_urgency) -- not a scored field.
+            "urgency_mentioned": any(mentions_urgency(t["user_msg"]) for t in self._turns)}
         if "Fees & Funding" in seen or "Scholarships" in seen:
             ev["funding_method_present"] = 1
             flags["funding_method_present"] = True
@@ -356,13 +474,25 @@ class SessionTracker:
         if "Application Process" in seen:
             ev["has_intake"] = 1
         for t in self._turns:
-            if not _mentions_funding_method(t["user_msg"]):
-                continue
-            amount = extract_funding_amount(t["user_msg"])
-            if amount is not None:
-                ev["funding_clarity"] = _funding_tier(amount)
-            # else: a funding method named without an amount -- leave the
-            # session's current funding_clarity as is (never reset to unknown).
+            msg = t["user_msg"]
+            if _mentions_funding_method(msg):
+                amount = extract_funding_amount(msg)
+                if amount is not None:
+                    ev["funding_clarity"] = _funding_tier(amount)
+                # else: a funding method named without an amount -- leave the
+                # session's current funding_clarity as is (never reset to unknown).
+            level = extract_qualification_level(msg)
+            if level is not None:
+                # Max, not overwrite: unlike funding_clarity (a later turn can
+                # legitimately correct an earlier amount), a qualification
+                # already stated is a stable fact and must not regress --
+                # e.g. a later turn mentioning someone else's lower
+                # qualification must not erase the visitor's own.
+                ev["qual_level"] = max(ev["qual_level"], QUAL_LEVEL_ORDER.index(level))
+            band = extract_english_band(msg)
+            if band is not None:
+                ev["has_english_test"] = 1
+                ev["english_band"] = max(ev["english_band"], band)
         out = dict(ev)
         out["session_flags"] = flags
         return out

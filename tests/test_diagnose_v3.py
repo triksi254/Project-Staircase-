@@ -48,7 +48,12 @@ def test_the_ceiling_is_the_unparsed_english_band():
 def test_report_runs_and_states_the_three_findings(tmp_path):
     """artifacts/diagnose_v3.txt (tagged) is the pre-fix snapshot, where the guard
     fired on both IELTS queries. An institution no longer counts as an intent,
-    so the live report shows both queries answering."""
+    so the live report shows both queries clearing the multi-intent guard.
+    The RGU query (2026-12-10 persona-benchmark fix) now separately abstains
+    on chatbot.level_guard instead: its top hit (#40) is the undergraduate
+    RGU IELTS FAQ, a level mismatch for an explicit "masters" query -- this
+    was the "known consequence, not addressed here" noted when the
+    multi-intent guard fix first landed, now actually fixed."""
     out = tmp_path / "diagnose_v3.txt"
     assert _load().main(["--out", str(out)]) == 0
     text = out.read_text(encoding="utf-8")
@@ -58,7 +63,8 @@ def test_report_runs_and_states_the_three_findings(tmp_path):
     assert "decision_reason=multi_intent_guard" not in text
     assert "groups=[g1:ielts, g2:kcse]" in text
     assert "groups=[g1:ielts, g3:masters]" in text
-    assert text.count("decision=answer") == 2
+    assert text.count("decision=answer") == 1
+    assert "decision_reason=level_mismatch" in text
     # 2. rule-score ceiling
     assert "raw=0.0900" in text and "0.7778" in text
     # 3. classifier: category source differs per query

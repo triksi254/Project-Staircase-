@@ -43,6 +43,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from chatbot.intent_guard import THRESHOLD as _INTENT_THRESHOLD
 from chatbot.intent_guard import matched_intent_groups
+from chatbot.level_guard import is_level_mismatch
 from chatbot.retriever import FaqEntry, Retriever
 from leads.hybrid import (
     DEFAULT_ALPHA,
@@ -87,7 +88,8 @@ def decide_escalation(label: str, abstained: bool) -> Tuple[bool, str]:
 
 
 def escalation_reasons(*, force_abstain: bool, has_hits: bool, confidence: float,
-                        min_confidence: float, label: str) -> List[str]:
+                        min_confidence: float, label: str,
+                        level_mismatch: bool = False) -> List[str]:
     """Every condition that makes ``respond`` abstain or escalate (``["none"]`` if
     there is none). Pure; used for the debug line, not for the decision itself.
 
@@ -95,6 +97,8 @@ def escalation_reasons(*, force_abstain: bool, has_hits: bool, confidence: float
       whatever the retrieval score;
     * ``no_retrieval_hits`` -- the retriever returned nothing;
     * ``low_confidence`` -- top-1 score < ``min_confidence``;
+    * ``level_mismatch`` -- the top-1 hit names a different degree level than
+      the query (``chatbot.level_guard``) -- a confident but wrong-level answer;
     * ``hot_lead`` -- the lead label is Hot (escalates even when answering).
     """
     reasons: List[str] = []
@@ -104,13 +108,15 @@ def escalation_reasons(*, force_abstain: bool, has_hits: bool, confidence: float
         reasons.append("no_retrieval_hits")
     elif confidence < min_confidence:
         reasons.append("low_confidence")
+    if level_mismatch:
+        reasons.append("level_mismatch")
     if label == "Hot":
         reasons.append("hot_lead")
     return reasons or ["none"]
 
 
 def decision_path(*, force_abstain: bool, has_hits: bool, confidence: float,
-                  min_confidence: float) -> Tuple[str, str]:
+                  min_confidence: float, level_mismatch: bool = False) -> Tuple[str, str]:
     """``("answer" | "abstain", reason)`` for the debug line. Pure.
 
     When the multi-intent guard forced the abstention the reason also says whether
@@ -129,6 +135,10 @@ def decision_path(*, force_abstain: bool, has_hits: bool, confidence: float,
     if confidence < min_confidence:
         return "abstain", "low_confidence (top1 %g < min_confidence %g)" % (
             confidence, min_confidence)
+    if level_mismatch:
+        return "abstain", (
+            "level_mismatch (top1 %g >= min_confidence %g, but the top hit "
+            "names a different degree level than the query)" % (confidence, min_confidence))
     return "answer", "top1 %g >= min_confidence %g; no guard" % (
         confidence, min_confidence)
 
@@ -163,8 +173,10 @@ def respond(
 
     hits = retriever.search(query, top_k=top_k)
     confidence = hits[0][1] if hits else 0.0
+    level_mismatch = bool(hits) and is_level_mismatch(query, hits[0][0].question)
 
-    abstained = bool(force_abstain) or (not hits) or (confidence < pol.min_confidence)
+    abstained = (bool(force_abstain) or (not hits) or (confidence < pol.min_confidence)
+                or level_mismatch)
     escalate, priority = decide_escalation(label, abstained)
     # One debug line per call (enable with logging.getLogger("chatbot.responder")):
     #   top1_score            the exact value compared with min_confidence
@@ -178,24 +190,36 @@ def respond(
         groups = matched_intent_groups(query)
         decision, why = decision_path(
             force_abstain=bool(force_abstain), has_hits=bool(hits),
-            confidence=confidence, min_confidence=pol.min_confidence)
+            confidence=confidence, min_confidence=pol.min_confidence,
+            level_mismatch=level_mismatch)
         _LOG.debug(
             "respond: query=%r top1_score=%r min_confidence=%r multi_intent_flag=%s "
-            "escalation_reason=%s multi_intent_detected=%s groups=%s "
+            "escalation_reason=%s multi_intent_detected=%s groups=%s level_mismatch=%s "
             "scope_check_invoked=False scope_result=n/a decision=%s decision_reason=%s",
             query, confidence, pol.min_confidence, bool(force_abstain),
             "+".join(escalation_reasons(
                 force_abstain=bool(force_abstain), has_hits=bool(hits),
                 confidence=confidence, min_confidence=pol.min_confidence,
-                label=label)),
-            len(groups) > _INTENT_THRESHOLD, _groups_repr(groups), decision, why)
+                label=label, level_mismatch=level_mismatch)),
+            len(groups) > _INTENT_THRESHOLD, _groups_repr(groups), level_mismatch,
+            decision, why)
     if abstained:
         answer = ABSTAIN_MESSAGE
         cited: Optional[str] = None
         category: Optional[str] = None
         try:
-            from chatbot.classifier import predict as _predict
-            category = _predict(query)
+            from chatbot.classifier import predict_distribution
+            dist = predict_distribution(query)
+            # A worse-than-chance top-1 (at or below 1/N for N classes) is not
+            # a real signal -- confirmed 2026-12-10: several persona-benchmark
+            # turns got a confident-looking but visibly wrong category this
+            # way (e.g. "Accommodation" assigned to a message naming nothing
+            # accommodation-related). Fall back rather than report noise as
+            # if it were evidence.
+            if dist and dist[0][1] > (1.0 / len(dist)):
+                category = dist[0][0]
+            else:
+                category = "General Enquiries"
         except Exception:
             category = "General Enquiries"
     else:

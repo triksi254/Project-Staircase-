@@ -24,6 +24,118 @@ institutions:
         paginated: false
         delay: 1.5
 
+  # ------------------------------------------------------------------
+  # FAQ-source institutions. ``kenya_requirements`` is an extract_mode:
+  # facts data source (whole-page-text regex extraction via
+  # processors.faq_fact_extractors -- see scrapers/base_scraper.py's
+  # extract_facts/_extract_facts_items), not the CSS-item path, so these
+  # need no selectors.yaml entry. URLs/alt_urls/accordion flags are ported
+  # from the one-off scrape_all_universities.py, not newly guessed;
+  # verify them against the live sites before relying on scraped output,
+  # since site structures move independently of this config.
+  # ------------------------------------------------------------------
+  birmingham_city_university:
+    name: "Birmingham City University"
+    country: "UK"
+    base_url: "https://www.bcu.ac.uk"
+
+    data_sources:
+      kenya_requirements:
+        url: "https://www.bcu.ac.uk/international/bcu-in-your-country/kenya"
+        alt_urls:
+          - "https://www.bcu.ac.uk/international/your-application/entry-requirements"
+        type: "javascript"
+        extract_mode: "facts"
+        extractors: ["requirements", "fees", "accommodation", "visa", "application_process"]
+        click_accordions: true
+        paginated: false
+        delay: 1.5
+
+  salford_university:
+    name: "University of Salford"
+    country: "UK"
+    base_url: "https://www.salford.ac.uk"
+
+    data_sources:
+      kenya_requirements:
+        url: "https://www.salford.ac.uk/international/your-country-or-region/kenya"
+        alt_urls:
+          - "https://www.salford.ac.uk/study/postgraduate"
+        type: "javascript"
+        extract_mode: "facts"
+        extractors: ["requirements", "fees", "accommodation", "visa", "application_process"]
+        click_accordions: true
+        paginated: false
+        delay: 1.5
+
+  robert_gordon_university:
+    name: "Robert Gordon University"
+    country: "UK"
+    base_url: "https://www.rgu.ac.uk"
+
+    data_sources:
+      kenya_requirements:
+        url: "https://www.rgu.ac.uk/study/international-students/your-country-or-territory/kenya"
+        alt_urls:
+          - "https://www.rgu.ac.uk/study/international-students/english-language-requirements"
+        type: "javascript"
+        extract_mode: "facts"
+        extractors: ["requirements", "fees", "accommodation", "visa", "application_process"]
+        click_accordions: false
+        paginated: false
+        delay: 1.5
+
+  south_wales_university:
+    name: "University of South Wales"
+    country: "UK"
+    base_url: "https://www.southwales.ac.uk"
+
+    data_sources:
+      kenya_requirements:
+        url: "https://www.southwales.ac.uk/international/your-country/kenya/"
+        alt_urls:
+          - "https://www.southwales.ac.uk/international/your-country/"
+        type: "javascript"
+        extract_mode: "facts"
+        extractors: ["requirements", "fees", "accommodation", "visa", "application_process"]
+        click_accordions: false
+        paginated: false
+        delay: 1.5
+
+  central_lancashire_university:
+    name: "University of Central Lancashire"
+    country: "UK"
+    base_url: "https://www.lancashire.ac.uk"
+
+    data_sources:
+      kenya_requirements:
+        url: "https://www.lancashire.ac.uk/international-students/country/kenya"
+        alt_urls:
+          - "https://www.lancashire.ac.uk/international-students/english-requirements"
+        type: "javascript"
+        extract_mode: "facts"
+        extractors: ["requirements", "fees", "accommodation", "visa", "application_process"]
+        click_accordions: true
+        paginated: false
+        delay: 1.5
+
+  hertfordshire_university:
+    name: "University of Hertfordshire"
+    country: "UK"
+    base_url: "https://www.herts.ac.uk"
+
+    data_sources:
+      kenya_requirements:
+        url: "https://www.herts.ac.uk/international/apply"
+        alt_urls:
+          - "https://www.herts.ac.uk/international/apply/application-requirements"
+        type: "javascript"
+        extract_mode: "facts"
+        extractors: ["requirements", "fees", "accommodation", "visa", "application_process"]
+        click_accordions: true
+        paginated: false
+        delay: 1.5
+
   oxford_university:
     name: "University of Oxford"
     country: "UK"

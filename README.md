@@ -167,10 +167,48 @@ Scrapper/
 │   ├── *_corrected.json         # regenerated after fixes; the tagged originals are kept as evidence
 │   └── eval_augmentation_grouped*.json, alpha_calibration.json, classifier_cv.json
 │
-├── data/faq_corpus.json         # 98 FAQ entries (hand-curated, grounded in scraped pages)
-├── scratch/                     # one-off exploration scripts (gitignored; corpus assembly lives here)
-└── tests/                       # 344 tests (SBERT tests skip without requirements-ml.txt)
+├── data/faq_corpus.json         # 98 original entries (hand-curated); appended-to only from here on
+├── data/faq_candidates/         # staged drafts awaiting human review (gitignored)
+├── scratch/                     # one-off exploration scripts (gitignored; original corpus assembly lives here)
+└── tests/                       # SBERT tests skip without requirements-ml.txt
 ```
+
+### Growing the FAQ corpus (config-driven, not ad hoc)
+
+The original 98 entries were hand-authored after three separate one-off
+scrapes; nothing turned a scraped page into an FAQ entry automatically, and
+`faq/faq_integrator.py` does the opposite (it attaches existing FAQs onto
+scraped course records, it never creates one). That gap is closed for new
+entries:
+
+```bash
+python scripts/scrape_faq_facts.py                 # all configured institutions
+python scripts/scrape_faq_facts.py --institution birmingham_city_university
+python scripts/review_faq_candidates.py --candidates data/faq_candidates/<file>.json
+python scripts/weekly_refresh.py                   # the proposal's weekly-refresh objective
+```
+
+`scrape_faq_facts.py` scrapes each institution's `extract_mode: facts` source
+in `config/institutions.yaml` (whole-page-text regex extraction via
+`processors/requirements_extractor.py` + `processors/faq_fact_extractors.py`,
+not the CSS-item path courses/accommodation use), and
+`faq/faq_candidate_generator.py` turns the extracted fields into draft
+entries. **Nothing merges into `data/faq_corpus.json` without a human
+reviewing it** via `review_faq_candidates.py` — a wrong fact told to a real
+student is a real harm, so this is deliberately not automatic. Appends are
+dedup'd by content hash (`data/faq_candidates/.processed_hashes.json`), so an
+unchanged re-scrape produces nothing to re-review. New entries are always
+appended at the end: `data/faq_corpus.json` is positionally indexed
+(`evaluation/gold_queries*.json` reference entries by list position via
+`gold_id`), so the existing 98 are never reordered or edited by this pipeline.
+
+Six institutions are configured (`birmingham_city_university`,
+`salford_university`, `robert_gordon_university`, `south_wales_university`,
+`central_lancashire_university`, `hertfordshire_university`), with
+URLs/alt-URLs/accordion flags ported from the one-off
+`scrape_all_universities.py` rather than freshly guessed — **verify them
+against the live sites before trusting scraped output**, since this hasn't
+been run against the live internet as part of this change.
 
 ## 🧠 Lead Scoring Pipeline
 
@@ -218,6 +256,38 @@ tracebacks about a missing `torchvision`; `dashboard/app.py` filters exactly tho
 records, and the model now loads from the local HuggingFace cache first, so there is
 no "unauthenticated requests" warning.)
 
+## 🔧 Fix pass, 2026-12-10: persona-benchmark findings
+
+A human-designed 4-persona/20-question lead-scoring benchmark (expected to span
+Excellent/Good/Good/Cold) was run against the live dashboard and came back with all
+four personas scoring **Warm** — no spread at all. Root-caused and fixed; replayed
+live against the fix in `tests/test_persona_benchmark_regression.py` using the real
+transcripts (`tests/fixtures/persona_benchmark_20261209/`), not just asserted:
+
+- **Deployed model swapped**: `artifacts/config.json` named `lead_model_rf_full.pkl`
+  (71% of its importance on synthetic-only engagement/turn-count features — a
+  deliberately low-intent "just browsing" test persona scored 83.5% ML-probability-Warm
+  under it). Now names `lead_model_rf_realonly.pkl`, with its own correctly recomputed
+  imputation table (`leads/live_config.py --variant rf_realonly`; `rf_full` stays
+  buildable with `--variant rf_full` for comparison, just no longer the default).
+- **Three new text extractors** in `chatbot/session_features.py` — a stated
+  qualification ("I have a 2:1" → `qual_level`), an IELTS band ("IELTS 7.0" →
+  `english_band`), and visa intent — all previously invisible or category-dependent
+  only, regardless of what the visitor actually wrote.
+- **Two new guards in `chatbot/responder.py`**: `chatbot/level_guard.py` abstains on a
+  confident but degree-level-mismatched top hit (e.g. an undergraduate FAQ answering a
+  masters question) instead of answering wrong; a classifier prediction that doesn't
+  clear the uniform floor (1/9) on abstain now falls back to "General Enquiries"
+  instead of reporting a specific-looking wrong category. Neither touches retrieval
+  scores, so the tagged H1 evaluation artifacts are unaffected.
+- **Not yet wired**: `mentions_urgency` (decision-urgency/timeline language, e.g. "book
+  a call this week") is detected and surfaced in `session_flags`, but deliberately not
+  added to `leads/rubric.py::WEIGHTS` — that rubric is frozen and dissertation-reported,
+  and adding a weighted dimension needs an explicit decision on which existing weight
+  it comes from, not a silent change alongside a bug-fix pass.
+
+See "Known limitations" below for the exact before/after figures this corrected.
+
 ## 🔎 Known limitations (read before citing numbers)
 
 - **Repeated leads.** 39% of the 861 labelled rows (336) belong to a CRM id that
@@ -225,17 +295,26 @@ no "unauthenticated requests" warning.)
   same-lead sibling in train for 38-42% of holdout rows. `--group-by-lead` /
   `--group-split` remove this; the default splits are unchanged so tagged results
   stay reproducible. `python -m leads.features` prints this warning.
-- **Sparse features.** Only 127 distinct profile vectors among 861 rows; 61% of rows
-  sit in a vector with conflicting labels. `assessment_notes` is empty in all 964
-  records (so `note_word_count` is constant). `passport_status = valid` is a
-  *default* (94% of rows, all Hot), not an observation.
-- **Live scoring is provisional.** The dashboard's rule score covers only what a chat
-  can observe (course / intake / English topics); unobservable fields are imputed from
+- **Sparse features.** 238 distinct profile vectors among 861 rows (corrected
+  2026-12-09 from an earlier, since-retracted "127" figure that used a buggy label
+  filter -- see `scripts/generate_dissertation_figures.py::fig10()`, the reproducible
+  source); 44% of rows sit in a vector with conflicting labels. `assessment_notes` is
+  empty in all 964 records (so `note_word_count` is constant). `passport_status =
+  valid` is a *default* (94% of rows, all Hot), not an observation.
+- **Live scoring is provisional, ML arm fixed 2026-12-10.** The dashboard's rule
+  score covers only what a chat can observe (course / intake / English topics, plus
+  a partial exception for `funding_clarity`/`qual_level`/`english_band` -- see
+  `chatbot/session_features.py`'s extractors); unobservable fields are imputed from
   the training table in `artifacts/config.json`, never assumed negative. Its ML score
-  is `lead_model_rf_full.pkl`, an *engagement-persona* model (~71% of importance on
-  synthetic-only engagement features), not a validated conversion model. The `*.pkl`
-  files are gitignored: on a clean clone the dashboard is rule-only and the
-  classifier falls back to "General Enquiries".
+  was `lead_model_rf_full.pkl`, an *engagement-persona* model (~71% of importance on
+  synthetic-only engagement features) that a live persona benchmark showed rewards
+  turn/word count regardless of content (a deliberately low-intent "just browsing"
+  test persona scored 83.5% ML-probability-Warm). `artifacts/config.json` now
+  defaults to `lead_model_rf_realonly.pkl` (real rows only, no synthetic
+  augmentation) via `leads/live_config.py --variant rf_realonly`; `rf_full` remains
+  buildable for comparison (`--variant rf_full`) but is no longer the deployed
+  default. The `*.pkl` files are gitignored: on a clean clone the dashboard is
+  rule-only and the classifier falls back to "General Enquiries".
 - **Retrieval evaluation.** The gold sets are author-written against an author-built
   corpus (not blind); 65-84% of answerable queries contain a keyword of their own gold
   entry. SBERT-vs-TF-IDF differences are not statistically significant on either set.
@@ -243,6 +322,12 @@ no "unauthenticated requests" warning.)
   0.05, the code later moved to 0.10 (see `artifacts/compare_gold_*_corrected.json`).
   The adaptation loop cannot discriminate targeted from full restoration with 8
   withheld entries over 9 categories (`artifacts/adaptation_results_corrected.json`).
+  `chatbot/responder.py` gained two live-path guards 2026-12-10, neither changing
+  retrieval scores (the tagged artifacts above are unaffected): `chatbot/level_guard.py`
+  abstains on a confident but degree-level-mismatched top hit (e.g. an undergraduate
+  FAQ answering a masters question), and a confident-but-worse-than-uniform classifier
+  prediction now falls back to "General Enquiries" on abstain instead of reporting a
+  specific-looking wrong category.
 - **Data governance.** `CounsellorForms/output/*.json` retains numeric CRM ids
   (`PII_Removal_Checklist.txt` says "preserved"), whereas the research proposal
   promised to remove them - a decision for the author / ethics sign-off. These

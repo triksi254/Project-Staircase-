@@ -1,20 +1,20 @@
 {
   "alpha": 0.5,
   "alpha_source": "uncalibrated default (leads.hybrid.DEFAULT_ALPHA). The form-rubric calibration is in artifacts/alpha_calibration.json; it does not transfer to the live chat rule score, which is computed over a different feature subset.",
-  "model_file": "lead_model_rf_full.pkl",
-  "model_description": "rf_full: RandomForest trained on 861 real counsellor rows + 1000 v1 synthetic sessions. About 71% of its importance sits on synthetic-only engagement features, so the live score is an engagement-persona score, not a validated lead-conversion model. Provisional demo output.",
+  "model_file": "lead_model_rf_realonly.pkl",
+  "model_description": "rf_realonly: RandomForest trained on 861 real counsellor rows only (no synthetic augmentation). Chosen over rf_full specifically because rf_full's 71% synthetic-engagement-feature importance was confirmed (2026-12-10 persona benchmark) to reward turn count/word count regardless of content -- e.g. a deliberately low-intent 'just browsing' persona scored 83% ML-Warm under rf_full. Still real-data-only: macro F1 ~0.62, Hot F1 ~0.3-0.4 on n=12.",
   "imputation": {
     "medians": {
       "funding_clarity": 3.0,
       "funding_method_present": 1.0,
-      "has_english_test": 0.0,
+      "has_english_test": 1.0,
       "note_word_count": 0.0,
-      "message_count": 7.0,
-      "avg_delay_s": 52.6,
-      "question_category_entropy": 0.9852,
-      "visa_intent_mentioned": 1.0,
+      "message_count": 0.0,
+      "avg_delay_s": 0.0,
+      "question_category_entropy": 0.0,
+      "visa_intent_mentioned": 0.0,
       "returning_session": 0.0,
-      "session_word_count": 112.0
+      "session_word_count": 0.0
     },
     "modes": {
       "passport_status": "2",
@@ -27,18 +27,18 @@
     }
   },
   "provenance": {
-    "generated_by": "python -m leads.live_config",
+    "generated_by": "python -m leads.live_config --variant rf_realonly",
     "real_rows": "data/processed",
-    "synthetic": "leads.personas v1, n=1000, seed=42",
+    "synthetic": "none (real rows only)",
     "n_real": 861,
-    "n_synthetic": 1000,
+    "n_synthetic": 0,
     "label_distribution": {
-      "Cold": 458,
-      "Warm": 857,
-      "Hot": 546
+      "Cold": 374,
+      "Warm": 426,
+      "Hot": 61
     },
     "matches_metrics_schema": true,
-    "metrics_file": "metrics_rf_full.json",
-    "engagement_importance_share": 0.7113
+    "metrics_file": "metrics_rf_realonly.json",
+    "engagement_importance_share": 0.0
   }
 }

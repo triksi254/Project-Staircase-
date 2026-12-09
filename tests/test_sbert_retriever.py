@@ -77,6 +77,27 @@ def test_cache_invalidated_when_corpus_changes(tmp_path):
     assert second._cache_paths()[0] != npy  # different fingerprint -> new file
 
 
+def test_cache_invalidated_when_a_new_entry_is_appended(tmp_path):
+    """The scenario scripts/review_faq_candidates.py introduces: appending an
+    entry to the corpus (never editing/reordering existing ones) must still
+    invalidate the cache and make the new entry findable -- not silently
+    reuse a stale cache sized for the old entry count."""
+    entries = load_corpus()[:20]
+    first = SbertRetriever(entries, cache_dir=tmp_path)
+    npy, _meta = first._cache_paths()
+
+    appended = list(entries) + [FaqEntry(
+        question="What accommodation does BCU offer for Kenyan students?",
+        answer="BCU offers halls of residence from GBP 120 per week.",
+        keywords=["accommodation", "bcu", "kenya"], index=20,
+        category="Accommodation", institution="BCU")]
+    second = SbertRetriever(appended, cache_dir=tmp_path)
+    assert second._cache_paths()[0] != npy, "appending must change the fingerprint"
+
+    hits = second.search("accommodation cost for Kenyan students at BCU", top_k=1)
+    assert hits[0][0].index == 20, "the newly appended entry must be reachable"
+
+
 def test_missing_cache_dir_is_created(tmp_path):
     target = tmp_path / "nested" / "embeds"
     SbertRetriever(load_corpus()[:5], cache_dir=target)

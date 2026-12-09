@@ -39,10 +39,32 @@ if str(PROJECT_ROOT) not in sys.path:
 
 ARTIFACTS = PROJECT_ROOT / "artifacts"
 CONFIG_PATH = ARTIFACTS / "config.json"
-MODEL_FILE = "lead_model_rf_full.pkl"
-METRICS_FILE = "metrics_rf_full.json"
-IMPORTANCE_FILE = "feature_importance_rf_full.json"
 SYNTH_N, SYNTH_SEED = 1000, 42
+
+#: Model variants this module can configure. ``synthetic`` controls whether
+#: the imputation table is computed from the real+synthetic combined frame
+#: (what that variant was actually trained on) or the real rows alone --
+#: ``rf_full`` trained on both; ``rf_realonly`` (the deployed default as of
+#: the persona-benchmark fix) trained on real rows only, so reusing rf_full's
+#: combined-frame medians/modes for it would silently impute from a
+#: distribution it never saw.
+MODEL_VARIANTS = {
+    "rf_full": {"synthetic": True, "description_prefix": (
+        "rf_full: RandomForest trained on %(n_real)d real counsellor rows + "
+        "%(n_synthetic)d v1 synthetic sessions. About %(engagement_pct)d%% of "
+        "its importance sits on synthetic-only engagement features, so the "
+        "live score is an engagement-persona score, not a validated "
+        "lead-conversion model. Provisional demo output.")},
+    "rf_realonly": {"synthetic": False, "description_prefix": (
+        "rf_realonly: RandomForest trained on %(n_real)d real counsellor rows "
+        "only (no synthetic augmentation). Chosen over rf_full specifically "
+        "because rf_full's 71%% synthetic-engagement-feature importance was "
+        "confirmed (2026-12-10 persona benchmark) to reward turn count/word "
+        "count regardless of content -- e.g. a deliberately low-intent "
+        "'just browsing' persona scored 83%% ML-Warm under rf_full. Still "
+        "real-data-only: macro F1 ~0.62, Hot F1 ~0.3-0.4 on n=12.")},
+}
+DEFAULT_VARIANT = "rf_realonly"
 
 
 def _synthetic_frame():
@@ -55,16 +77,30 @@ def _synthetic_frame():
     return df
 
 
-def build_config(artifacts_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """Compute the config dict (does not write)."""
+def build_config(artifacts_dir: Optional[Path] = None,
+                 variant: str = DEFAULT_VARIANT) -> Dict[str, Any]:
+    """Compute the config dict for *variant* (does not write).
+
+    The imputation table is always computed from exactly the frame that
+    variant's model was trained on (see ``MODEL_VARIANTS``), never reused
+    across variants -- a real-only model fed real+synthetic-derived medians
+    would be imputing from a distribution it never saw.
+    """
     import pandas as pd
     from leads import train_ml as T
     from leads.eval_augmentation import load_real_frame
     from leads.hybrid import DEFAULT_ALPHA
 
+    if variant not in MODEL_VARIANTS:
+        raise ValueError("unknown variant %r; choose from %s" % (variant, sorted(MODEL_VARIANTS)))
+    spec = MODEL_VARIANTS[variant]
+    model_file = "lead_model_%s.pkl" % variant
+    metrics_file = "metrics_%s.json" % variant
+    importance_file = "feature_importance_%s.json" % variant
+
     art = Path(artifacts_dir) if artifacts_dir is not None else ARTIFACTS
     real, real_src = load_real_frame()
-    combined = T.align_schema(real, _synthetic_frame())
+    combined = T.align_schema(real, _synthetic_frame()) if spec["synthetic"] else T.align_schema(real)
     report = T.schema_report(combined)
 
     medians: Dict[str, float] = {}
@@ -76,10 +112,10 @@ def build_config(artifacts_dir: Optional[Path] = None) -> Dict[str, Any]:
         series = combined[col].astype(object).fillna("unknown").astype(str)
         modes[col] = str(series.mode().iloc[0])
 
-    metrics = json.loads((art / METRICS_FILE).read_text(encoding="utf-8"))
+    metrics = json.loads((art / metrics_file).read_text(encoding="utf-8"))
     matches = (report["label_distribution"] == metrics["schema"]["label_distribution"]
                and report["source_counts"] == metrics["schema"]["source_counts"])
-    importance = json.loads((art / IMPORTANCE_FILE).read_text(encoding="utf-8"))
+    importance = json.loads((art / importance_file).read_text(encoding="utf-8"))
     engagement = round(sum(v for k, v in importance.items()
                            if k in T.ENGAGEMENT), 4)
 
@@ -90,26 +126,23 @@ def build_config(artifacts_dir: Optional[Path] = None) -> Dict[str, Any]:
             "calibration is in artifacts/alpha_calibration.json; it does not "
             "transfer to the live chat rule score, which is computed over a "
             "different feature subset."),
-        "model_file": MODEL_FILE,
-        "model_description": (
-            "rf_full: RandomForest trained on %d real counsellor rows + %d v1 "
-            "synthetic sessions. About %d%% of its importance sits on "
-            "synthetic-only engagement features, so the live score is an "
-            "engagement-persona score, not a validated lead-conversion model. "
-            "Provisional demo output." % (
-                report["source_counts"]["real"],
-                report["source_counts"]["synthetic"],
-                round(100 * engagement))),
+        "model_file": model_file,
+        "model_description": spec["description_prefix"] % {
+            "n_real": report["source_counts"]["real"],
+            "n_synthetic": report["source_counts"].get("synthetic", 0),
+            "engagement_pct": round(100 * engagement),
+        },
         "imputation": {"medians": medians, "modes": modes},
         "provenance": {
-            "generated_by": "python -m leads.live_config",
+            "generated_by": "python -m leads.live_config --variant %s" % variant,
             "real_rows": real_src.split(":")[-1] if ":" in real_src else real_src,
-            "synthetic": "leads.personas v1, n=%d, seed=%d" % (SYNTH_N, SYNTH_SEED),
+            "synthetic": ("leads.personas v1, n=%d, seed=%d" % (SYNTH_N, SYNTH_SEED)
+                         if spec["synthetic"] else "none (real rows only)"),
             "n_real": report["source_counts"]["real"],
-            "n_synthetic": report["source_counts"]["synthetic"],
+            "n_synthetic": report["source_counts"].get("synthetic", 0),
             "label_distribution": report["label_distribution"],
             "matches_metrics_schema": bool(matches),
-            "metrics_file": METRICS_FILE,
+            "metrics_file": metrics_file,
             "engagement_importance_share": engagement,
         },
     }
@@ -124,12 +157,14 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true",
                     help="do not write; exit 1 if the shipped file differs")
     ap.add_argument("--out", type=Path, default=CONFIG_PATH)
+    ap.add_argument("--variant", choices=sorted(MODEL_VARIANTS), default=DEFAULT_VARIANT,
+                    help="which trained model to configure as the live model (default: %(default)s)")
     args = ap.parse_args(argv)
 
-    cfg = build_config()
+    cfg = build_config(variant=args.variant)
     if not cfg["provenance"]["matches_metrics_schema"]:
         print("ERROR: regenerated training frame does not match "
-              "artifacts/%s; refusing to write." % METRICS_FILE, file=sys.stderr)
+              "artifacts/metrics_%s.json; refusing to write." % args.variant, file=sys.stderr)
         return 2
     if args.check:
         try:

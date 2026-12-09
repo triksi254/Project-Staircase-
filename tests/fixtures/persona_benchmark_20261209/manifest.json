@@ -1,0 +1,11 @@
+{
+  "description": "4-persona, 20-question lead-scoring benchmark, human-designed to span Excellent/Good/Good/Cold. Real exported transcripts from the live dashboard, 2026-12-09, run against lead_model_rf_full.pkl (the confounded model) before the 2026-12-10 fix pass. Frozen evidence for the pre-fix state; do not regenerate these files from a live run -- see test_persona_benchmark_regression.py for the live re-run that is compared against them.",
+  "personas": {
+    "LEAD-20261209-0001": {"expected_band": "Excellent", "observed_hybrid": 0.5655, "observed_label": "Warm"},
+    "LEAD-20261209-0002": {"expected_band": "Good", "observed_hybrid": 0.5589, "observed_label": "Warm"},
+    "LEAD-20261209-0003": {"expected_band": "Good", "observed_hybrid": 0.5589, "observed_label": "Warm"},
+    "LEAD-20261209-0004": {"expected_band": "Cold", "observed_hybrid": 0.3984, "observed_label": "Warm",
+                           "observed_ml_proba": {"cold": 0.064, "warm": 0.835, "hot": 0.102}}
+  },
+  "headline_finding": "All four personas, designed to span three different bands, ended in the same 'Warm' label under rf_full. Persona D (deliberately low-intent/Cold) in particular showed 83.5% ML-probability-Warm, because rf_full derives 71% of its importance from engagement features (word/turn count, category entropy) present only in synthetic training data."
+}

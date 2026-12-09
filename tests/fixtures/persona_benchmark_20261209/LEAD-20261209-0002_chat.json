@@ -1,0 +1,60 @@
+{
+  "lead_id": "LEAD-20261209-0002",
+  "final_rule_score": 0.5556,
+  "final_hybrid_score": 0.5589,
+  "final_label": "Warm",
+  "turns": 5,
+  "started_at": "2026-12-09T21:45:31.751643+00:00",
+  "turns_log": [
+    {
+      "user_msg": "I’m interested in the MSc Project Management for January 2027. I have a 2:2 and three years’ work experience. Am I eligible",
+      "category": "Entry Requirements",
+      "confidence": 0.4395,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Cold",
+      "lead_score": 0.2025,
+      "retrieval_backend": "sbert"
+    },
+    {
+      "user_msg": "What scholarships are available for international students, and what GPA do I need to qualify",
+      "category": "Scholarships",
+      "confidence": 0.5671,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Warm",
+      "lead_score": 0.3656,
+      "retrieval_backend": "sbert"
+    },
+    {
+      "user_msg": "Could you send the module handbook and part-time study options? I need to fit study around work.",
+      "category": "Program Details",
+      "confidence": 0.5316,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Warm",
+      "lead_score": 0.4032,
+      "retrieval_backend": "sbert"
+    },
+    {
+      "user_msg": "I’m comparing two universities. What are graduate employment rates for your course?",
+      "category": "Fees & Funding",
+      "confidence": 0.4619,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Warm",
+      "lead_score": 0.4082,
+      "retrieval_backend": "sbert"
+    },
+    {
+      "user_msg": "I’d like to apply but need to confirm my employer will fund it. What documents should I prepare in the meantime",
+      "category": "Application Process",
+      "confidence": 0.52,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Warm",
+      "lead_score": 0.5589,
+      "retrieval_backend": "sbert"
+    }
+  ]
+}

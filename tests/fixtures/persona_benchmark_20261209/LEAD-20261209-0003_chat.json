@@ -1,0 +1,60 @@
+{
+  "lead_id": "LEAD-20261209-0003",
+  "final_rule_score": 0.5556,
+  "final_hybrid_score": 0.5589,
+  "final_label": "Warm",
+  "turns": 5,
+  "started_at": "2026-12-09T21:48:34.313658+00:00",
+  "turns_log": [
+    {
+      "user_msg": "I’m an international student from Kenya interested in BSc Nursing. What are the entry requirements and English language options",
+      "category": "Entry Requirements",
+      "confidence": 0.602,
+      "escalate": false,
+      "priority": "none",
+      "lead_label": "Cold",
+      "lead_score": 0.2022,
+      "retrieval_backend": "sbert"
+    },
+    {
+      "user_msg": "What is the total cost including living expenses, and are payment plans available?",
+      "category": "Fees & Funding",
+      "confidence": 0.5204,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Warm",
+      "lead_score": 0.3504,
+      "retrieval_backend": "sbert"
+    },
+    {
+      "user_msg": "Can you explain the visa process and when I should start if I target September 2027?",
+      "category": "Application Process",
+      "confidence": 0.5096,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Warm",
+      "lead_score": 0.5526,
+      "retrieval_backend": "sbert"
+    },
+    {
+      "user_msg": "Do you accept my high school qualifications? I can upload my certificates for review.",
+      "category": "Entry Requirements",
+      "confidence": 0.4466,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Warm",
+      "lead_score": 0.5521,
+      "retrieval_backend": "sbert"
+    },
+    {
+      "user_msg": "Is there an agent in my country I can speak with, and can I attend a virtual open day?",
+      "category": "Accommodation",
+      "confidence": 0.3602,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Warm",
+      "lead_score": 0.5589,
+      "retrieval_backend": "sbert"
+    }
+  ]
+}

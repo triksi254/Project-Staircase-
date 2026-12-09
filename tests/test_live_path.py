@@ -123,10 +123,11 @@ def test_explicit_config_builds_the_cache(tmp_path):
 # --------------------------------------------------------------------------- #
 # unobservable fields are unknown, not negative
 # --------------------------------------------------------------------------- #
-# funding_clarity used to be unobservable too; extract_funding_amount (see
-# tests/test_funding_amount_extractor.py) made it a partial exception, so it
-# is asserted separately below instead of listed here.
-UNOBSERVABLE = ("passport_status", "destination_uk", "qual_level",
+# funding_clarity and qual_level used to be unobservable too; extract_funding_amount
+# / extract_qualification_level (see tests/test_funding_amount_extractor.py and
+# tests/test_qualification_and_english_band_extraction.py) made them partial
+# exceptions, so both are asserted separately below instead of listed here.
+UNOBSERVABLE = ("passport_status", "destination_uk",
                 "previous_application_mentioned",
                 "study_gap_mentioned", "note_word_count")
 
@@ -144,6 +145,14 @@ def test_funding_clarity_is_present_but_stays_unknown_without_an_amount():
     unknown default unless a turn actually names both an amount and a method."""
     ev = _session(["Entry Requirements", "English Language", "Fees & Funding"]).rubric_evidence()
     assert ev["funding_clarity"] == 0
+
+
+def test_qual_level_is_present_but_stays_unknown_without_a_held_qualification():
+    """Same shape as funding_clarity: topic interest alone (category, with no
+    held-qualification language in the turn's own text) leaves qual_level at
+    its unknown default (see extract_qualification_level)."""
+    ev = _session(["Entry Requirements", "English Language"]).rubric_evidence()
+    assert ev["qual_level"] == 0
 
 
 def test_missing_fields_are_imputed_from_the_training_table(tmp_path):

@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     WAIT_SELECTOR_TIMEOUT: int = Field(default=15000)
     MAX_RETRIES: int = Field(default=3)
     RETRY_BACKOFF: float = Field(default=2.0)
+    RESPECT_ROBOTS_TXT: bool = Field(default=True)
 
     # FAQ
     FAQ_RELEVANCE_THRESHOLD: float = Field(default=0.10)

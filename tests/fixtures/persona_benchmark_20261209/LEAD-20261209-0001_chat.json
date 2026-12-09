@@ -1,0 +1,60 @@
+{
+  "lead_id": "LEAD-20261209-0001",
+  "final_rule_score": 0.5556,
+  "final_hybrid_score": 0.5655,
+  "final_label": "Warm",
+  "turns": 5,
+  "started_at": "2026-12-09T21:38:42.058593+00:00",
+  "turns_log": [
+    {
+      "user_msg": "I want to start the MSc Data Science in September 2026. I have a 2:1 in Computer Science and IELTS 7.0. What are the exact application steps and deadline?",
+      "category": "Entry Requirements",
+      "confidence": 0.5054,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Cold",
+      "lead_score": 0.2189,
+      "retrieval_backend": "sbert"
+    },
+    {
+      "user_msg": "I can pay the first-year tuition upfront, but I want to check whether my employer sponsorship letter is acceptable. Who should I send it to?",
+      "category": "Fees & Funding",
+      "confidence": 0.3983,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Warm",
+      "lead_score": 0.3576,
+      "retrieval_backend": "sbert"
+    },
+    {
+      "user_msg": "I’ve shortlisted your university and one other. Can you compare the module structure and placement outcomes for MSc AI",
+      "category": "Program Details",
+      "confidence": 0.4036,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Warm",
+      "lead_score": 0.3972,
+      "retrieval_backend": "sbert"
+    },
+    {
+      "user_msg": "My transcript and CV are ready. Can I book a call with an admissions adviser this week to review eligibility",
+      "category": "Accommodation",
+      "confidence": 0.379,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Warm",
+      "lead_score": 0.4074,
+      "retrieval_backend": "sbert"
+    },
+    {
+      "user_msg": "If I submit this week, how long until I get a conditional offer and CAS?",
+      "category": "Application Process",
+      "confidence": 0.3724,
+      "escalate": true,
+      "priority": "normal",
+      "lead_label": "Warm",
+      "lead_score": 0.5655,
+      "retrieval_backend": "sbert"
+    }
+  ]
+}
